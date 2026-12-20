@@ -3412,6 +3412,14 @@ test("the macOS fork guard only exempts the gated block", () => {
   assert.equal(nonMac.has(`${app}/x/shared.rs`), false);
 });
 
+test("Linux control peer fixtures never open writers in the test process", () => {
+  const source = maskLiterals(withoutComments(read("crates/ardia-app/src/control_peer/tests/linux.rs")));
+  const helpers = rustFns(source);
+  const opensWriter = /\b(?:File\s*::\s*create(?:_new)?|fs\s*::\s*(?:write|copy)|O_WRONLY|O_RDWR)\b|\.\s*(?:write|append)\s*\(\s*true\b/;
+  const writers = helpers.filter(({ body }) => opensWriter.test(body)).map(({ name }) => name);
+  assert.deepEqual(writers, [], "write fixture files in a subprocess so concurrent forks cannot inherit writers");
+});
+
 test("macOS app spawns stay off fork and pre_exec in the Chromium process", () => {
   const appFiles = files(app, (path) => path.endsWith(".rs") && !path.endsWith("/tests.rs"));
   const nonMac = nonMacPlatformFiles(appFiles, read);
