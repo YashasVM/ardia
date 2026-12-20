@@ -12,6 +12,7 @@ use serde_json::json;
 use super::support::{Browser, OpenWindow, active_profile as profile, open_settings as settings};
 use crate::UiHost;
 use crate::mock::MockUiHost;
+use crate::primitives::virtual_list;
 use crate::settings::SettingsWindowView;
 use crate::settings::data::SettingsQuery;
 
@@ -157,9 +158,9 @@ fn history_case(cx: &mut TestAppContext, n: usize, query: &str) -> Duration {
     } else {
         format!("ardia://history?q={query}")
     };
-    browser.new_tab(cx, &url);
+    let tab = browser.new_tab(cx, &url);
     browser.redraw(cx);
-    assert!(browser.bounds(cx, "history-list").is_some());
+    assert!(!virtual_list::visible_items(&format!("history-page:{tab}")).is_empty());
     frame_cost(cx, browser.handle.into())
 }
 
@@ -193,10 +194,13 @@ fn downloads_case(cx: &mut TestAppContext, n: usize) -> Duration {
         });
     }
     cx.run_until_parked();
-    browser.new_tab(cx, "ardia://downloads");
+    let tab = browser.new_tab(cx, "ardia://downloads");
     browser.redraw(cx);
-    assert!(browser.bounds(cx, "downloads-page").is_some());
-    frame_cost(cx, browser.handle.into())
+    let key = format!("downloads-page:{}:{tab}", browser.window);
+    assert!(!virtual_list::visible_items(&key).is_empty());
+    let cost = frame_cost(cx, browser.handle.into());
+    browser.remove_window(cx);
+    cost
 }
 
 fn tab_menu_case(cx: &mut TestAppContext, tabs: usize) -> Duration {
