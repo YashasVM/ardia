@@ -1338,7 +1338,7 @@ new file mode 100644
  #include "ui/ozone/public/platform_keyboard_hook.h"
  
  #if BUILDFLAG(USE_XKBCOMMON)
-@@ -47,6 +53,96 @@
+@@ -47,6 +53,97 @@
  
  namespace {
  
@@ -1348,6 +1348,7 @@ new file mode 100644
 +  ArdiaHeldKind kind;
 +  raw_ptr<WaylandKeyboard> keyboard;
 +  base::WeakPtr<WaylandWindow> target;
++  bool claimed = false;
 +  bool had_target = false;
 +  bool follows_focus = false;
 +  bool hosted_surface = false;
@@ -1435,15 +1436,26 @@ new file mode 100644
  bool IsModifierKey(int key) {
    auto dom_code = KeycodeConverter::EvdevCodeToDomCode(key);
    switch (dom_code) {
-@@ -174,6 +270,7 @@
+@@ -174,6 +271,18 @@
  }
  
++void ArdiaClaimUntimedWaylandKey(uint32_t key) {
++  for (auto& held : ArdiaHeldEvents()) {
++    if (held.kind == ArdiaHeldKind::kKey && held.time == 0 &&
++        held.key == key && held.state == WL_KEYBOARD_KEY_STATE_PRESSED &&
++        !held.claimed) {
++      held.claimed = true;
++      return;
++    }
++  }
++}
++
  WaylandKeyboard::~WaylandKeyboard() {
 +  ArdiaForgetKeyboard(this);
    // Reset keyboard modifiers on destruction.
    delegate_->OnKeyboardModifiersChanged(0);
  }
-@@ -280,9 +377,31 @@
+@@ -280,9 +389,31 @@
                                wl_surface* surface,
                                wl_array* keys) {
    // wl_surface might have been destroyed by this time.
@@ -1477,7 +1489,7 @@ new file mode 100644
    }
  }
  
-@@ -293,8 +412,31 @@
+@@ -293,8 +424,31 @@
                                wl_surface* surface) {
    // wl_surface might have been destroyed by this time.
    auto* self = static_cast<WaylandKeyboard*>(data);
@@ -1511,7 +1523,7 @@ new file mode 100644
  
    // Upon window focus lose, reset modifier state.
    self->delegate_->OnKeyboardModifiersChanged(0);
-@@ -311,6 +453,103 @@
+@@ -311,6 +465,104 @@
                              uint32_t state) {
    auto* self = static_cast<WaylandKeyboard*>(data);
    CHECK(self, base::NotFatalUntil::M163);
@@ -1560,8 +1572,9 @@ new file mode 100644
 +        }
 +        case ArdiaHeldKind::kKey: {
 +          const bool pressed = event.state == WL_KEYBOARD_KEY_STATE_PRESSED;
-+          if (pressed && g_ardia_wayland_hosted_key_claimed &&
-+              g_ardia_wayland_hosted_key_claimed(event.time, event.key)) {
++          if (event.claimed ||
++              (pressed && g_ardia_wayland_hosted_key_claimed &&
++               g_ardia_wayland_hosted_key_claimed(event.time, event.key))) {
 +            ArdiaDroppedPresses().emplace_back(keyboard, event.key);
 +            break;
 +          }
@@ -1615,7 +1628,7 @@ new file mode 100644
    self->ProcessKey(serial, time, key, state, KeyEventKind::kKey);
  }
  
-@@ -325,6 +564,17 @@
+@@ -325,6 +577,17 @@
  #if BUILDFLAG(USE_XKBCOMMON)
    auto* self = static_cast<WaylandKeyboard*>(data);
    CHECK(self, base::NotFatalUntil::M163);

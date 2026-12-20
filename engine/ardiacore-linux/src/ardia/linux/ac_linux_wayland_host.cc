@@ -30,6 +30,7 @@ extern bool (*g_ardia_wayland_hosted_key_claimed)(uint32_t time, uint32_t key);
 
 namespace ui {
 void* ArdiaWaylandDisplay();
+void ArdiaClaimUntimedWaylandKey(uint32_t key);
 void* ArdiaWaylandHostedSurface(gfx::AcceleratedWidget widget);
 void* ArdiaWaylandHostedHostSurface(gfx::AcceleratedWidget widget);
 bool ArdiaWaylandHostedAttach(gfx::AcceleratedWidget widget,
@@ -331,6 +332,12 @@ bool WaylandPageHasKeyboardFocus(BrowserWindowInterface* browser) {
 }
 
 void ClaimWaylandKey(uint32_t time, uint32_t key) {
+#if BUILDFLAG(SUPPORTS_OZONE_WAYLAND)
+  if (time == 0) {
+    ui::ArdiaClaimUntimedWaylandKey(key);
+    return;
+  }
+#endif
   Claims().Claim(time, key);
 }
 

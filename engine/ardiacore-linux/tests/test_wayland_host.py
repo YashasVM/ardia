@@ -58,6 +58,45 @@ class WaylandHostTests(unittest.TestCase):
         output = compile_and_run(self, 'wayland-keys', [ROOT / 'tests/wayland_keys_test.cc'])
         self.assertEqual(output, 'ok\n')
 
+    def test_untimed_claims_only_consume_presses_already_held_for_replay(self):
+        path = 'ui/ozone/platform/wayland/host/wayland_keyboard.cc'
+        patch = PATCH.read_text()
+        claim = patched_function(patch, path, 'void ArdiaClaimUntimedWaylandKey(')
+        host = (LINUX / 'ac_linux_wayland_host.cc').read_text()
+        self.assertRegex(host, r'if \(time == 0\) \{\s*ui::ArdiaClaimUntimedWaylandKey\(key\);\s*return;')
+        self.assertIn('if (event.claimed ||', added_lines(patch, path))
+        harness = r"""
+#include <cassert>
+#include <cstdint>
+#include <vector>
+enum class ArdiaHeldKind { kKey, kLeave, kEnter };
+constexpr uint32_t WL_KEYBOARD_KEY_STATE_PRESSED = 1;
+struct Event {
+  ArdiaHeldKind kind;
+  uint32_t time = 0, key = 0, state = 0;
+  bool claimed = false;
+};
+std::vector<Event> held;
+auto& ArdiaHeldEvents() { return held; }
+""" + claim + r"""
+int main() {
+  ArdiaClaimUntimedWaylandKey(1);
+  held = {{ArdiaHeldKind::kKey, 0, 1, 1}};
+  assert(!held.front().claimed);
+  held = {{ArdiaHeldKind::kKey, 10, 1, 1}, {ArdiaHeldKind::kKey, 0, 1, 0},
+          {ArdiaHeldKind::kLeave}, {ArdiaHeldKind::kEnter},
+          {ArdiaHeldKind::kKey, 0, 1, 1}, {ArdiaHeldKind::kKey, 0, 1, 1}};
+  ArdiaClaimUntimedWaylandKey(1);
+  assert(!held[0].claimed && !held[1].claimed && held[4].claimed && !held[5].claimed);
+  ArdiaClaimUntimedWaylandKey(1);
+  assert(held[5].claimed);
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            source = pathlib.Path(tmp) / 'wayland_claim.cc'
+            source.write_text(harness)
+            compile_and_run(self, 'wayland-claim', [source])
+
     def test_the_engine_answers_every_call_the_app_makes_on_wayland(self):
         host = (LINUX / 'ac_linux_app_host.cc').read_text()
         for verb in ('keyboard.claim', 'wayland.watchPages', 'page.place', 'page.attached', 'keyboard.native'):
